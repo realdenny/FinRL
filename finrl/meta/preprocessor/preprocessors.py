@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -55,7 +56,8 @@ class GroupByScaler(BaseEstimator, TransformerMixin):
         Args:
             by: Name of column that will be used to group.
             scaler: Scikit-learn scaler class to be used.
-            columns: List of columns that will be scaled.
+            columns: Columns to scale. Defaults to numeric features excluding
+                the grouping column.
             scaler_kwargs: Keyword arguments for chosen scaler.
         """
         self.scalers = {}  # dictionary with scalers
@@ -74,9 +76,14 @@ class GroupByScaler(BaseEstimator, TransformerMixin):
         Returns:
             Fitted GroupBy scaler.
         """
-        # if columns aren't specified, considered all numeric columns
         if self.columns is None:
-            self.columns = X.select_dtypes(exclude=["object"]).columns
+            numeric = X.select_dtypes(include="number", exclude="timedelta")
+            columns = numeric.columns.drop(self.by, errors="ignore")
+            if columns.empty:
+                raise ValueError(
+                    f"No numeric features to scale after excluding group key {self.by!r}"
+                )
+            self.columns = columns
         # fit one scaler for each group
         for value in X[self.by].unique():
             X_group = X.loc[X[self.by] == value, self.columns]
@@ -168,16 +175,17 @@ class FeatureEngineer:
             df = self.add_user_defined_feature(df)
             print("Successfully added user defined features")
 
-        # fill the missing values at the beginning and the end
-        if self.keep_incomplete_tickers:
-            df = df.sort_values(["tic", "date"])
-            value_columns = df.columns.difference(["date", "tic"])
-            df[value_columns] = df.groupby("tic", sort=False)[value_columns].transform(
-                lambda group: group.ffill().bfill()
-            )
-            df = df.sort_values(["date", "tic"])
-        else:
-            df = df.ffill().bfill()
+        # fill the missing values at the beginning and the end of each
+        # ticker's own series. The frame is sorted by date and then ticker,
+        # so a whole-frame ffill/bfill would copy values across tickers: during
+        # the warm-up window of a rolling indicator every ticker would receive
+        # the first ticker's value from a later date.
+        df = df.sort_values(["tic", "date"])
+        value_columns = df.columns.difference(["date", "tic"])
+        df[value_columns] = df.groupby("tic", sort=False)[value_columns].transform(
+            lambda group: group.ffill().bfill()
+        )
+        df = df.sort_values(["date", "tic"])
         return df
 
     def clean_data(self, data, keep_incomplete_tickers=False):
@@ -270,8 +278,12 @@ class FeatureEngineer:
         :return: (df) pandas dataframe
         """
         df = data.copy()
+        # yfinance excludes the end date, so ask for one day more to keep the last day
+        vix_end = pd.Timestamp(df.date.max()) + pd.Timedelta(days=1)
         df_vix = YahooDownloader(
-            start_date=df.date.min(), end_date=df.date.max(), ticker_list=["^VIX"]
+            start_date=df.date.min(),
+            end_date=vix_end.strftime("%Y-%m-%d"),
+            ticker_list=["^VIX"],
         ).fetch_data()
         vix = df_vix[["date", "close"]]
         vix.columns = ["date", "vix"]
@@ -293,7 +305,10 @@ class FeatureEngineer:
         return df
 
     def calculate_turbulence(self, data):
-        """calculate turbulence index based on dow 30"""
+        """Calculate turbulence, using zeros during the first 252 trading dates.
+
+        Shorter histories contain only warm-up values, not risk estimates.
+        """
         # can add other market assets
         df = data.copy()
         df_price_pivot = df.pivot(index="date", columns="tic", values="close")
@@ -303,8 +318,13 @@ class FeatureEngineer:
         unique_date = df.date.unique()
         # start after a year
         start = 252
-        turbulence_index = [0] * start
-        # turbulence_index = [0]
+        if len(unique_date) < start:
+            warnings.warn(
+                f"Fewer than {start} trading dates available. "
+                "Turbulence contains only warm-up zeros.",
+                stacklevel=2,
+            )
+        turbulence_index = [0] * min(start, len(unique_date))
         count = 0
         for i in range(start, len(unique_date)):
             current_price = df_price_pivot[df_price_pivot.index == unique_date[i]]

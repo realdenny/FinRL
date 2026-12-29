@@ -93,7 +93,8 @@ class PortfolioOptimizationEnv(gym.Env):
         """Initializes environment's instance.
 
         Args:
-            df: Dataframe with market information over a period of time.
+            df: Dataframe with exactly one row per ticker and timestamp.
+                Neither key may be missing.
             initial_amount: Initial amount of cash available to be invested.
             order_df: If True input dataframe is ordered by time.
             return_last_action: If True, observations also return the last performed
@@ -327,7 +328,7 @@ class PortfolioOptimizationEnv(gym.Env):
                     last_mu = mu
                     mu = (
                         1
-                        - self._comission_fee_pct * weights[0]
+                        - self._comission_fee_pct * last_weights[0]
                         - (2 * self._comission_fee_pct - self._comission_fee_pct**2)
                         * np.sum(np.maximum(last_weights[1:] - mu * weights[1:], 0))
                     ) / (1 - self._comission_fee_pct * weights[0])
@@ -508,6 +509,7 @@ class PortfolioOptimizationEnv(gym.Env):
             tics_in_portfolio: List of ticker symbols to be considered as part of the
                 portfolio. If "all", all tickers of input data are considered.
         """
+        self._validate_panel()
         # order time dataframe by tic and time
         if order:
             self._df = self._df.sort_values(by=[self._tic_column, self._time_column])
@@ -531,6 +533,32 @@ class PortfolioOptimizationEnv(gym.Env):
         self._df_price_variation[self._features] = self._df_price_variation[
             self._features
         ].astype("float32")
+
+    def _validate_panel(self):
+        """Check the rectangular input required by the observation space."""
+        keys = self._df[[self._time_column, self._tic_column]].copy()
+        keys[self._time_column] = pd.to_datetime(keys[self._time_column])
+        if keys[self._time_column].isna().any():
+            raise ValueError(f"Missing timestamp in column {self._time_column!r}")
+
+        tickers = pd.Index(keys[self._tic_column].unique())
+        if tickers.hasnans or any(
+            isinstance(ticker, str) and not ticker.strip() for ticker in tickers
+        ):
+            raise ValueError(f"Missing ticker in column {self._tic_column!r}")
+
+        duplicates = keys.duplicated()
+        if duplicates.any():
+            time, ticker = keys.loc[duplicates].iloc[0]
+            raise ValueError(f"Duplicate observation at {time} for ticker {ticker}")
+
+        counts = keys.groupby(self._time_column, sort=False).size()
+        incomplete = counts[counts < len(tickers)]
+        if not incomplete.empty:
+            time = incomplete.index[0]
+            present = keys.loc[keys[self._time_column] == time, self._tic_column]
+            missing = tickers.difference(present)
+            raise ValueError(f"Missing observations at {time} for {missing.tolist()}")
 
     def _reset_memory(self):
         """Resets the environment's memory."""
@@ -597,8 +625,10 @@ class PortfolioOptimizationEnv(gym.Env):
             elif normalize.startswith("by_"):
                 normalizer_column = normalize[3:]
                 print(f"Normalizing {self._features} by {normalizer_column}")
-                for column in self._features:
-                    self._df[column] = self._df[column] / self._df[normalizer_column]
+                # The denominator can itself be one of the features.
+                self._df[self._features] = self._df[self._features].div(
+                    self._df[normalizer_column], axis=0
+                )
         elif callable(normalize):
             print("Applying custom normalization function...")
             self._df = normalize(self._df)
