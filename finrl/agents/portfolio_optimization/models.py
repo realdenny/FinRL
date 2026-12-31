@@ -54,8 +54,11 @@ class DRLAgent:
             raise NotImplementedError("The model requested was not implemented.")
 
         model = MODELS[model_name]
-        model_kwargs = {} if model_kwargs is None else model_kwargs
-        policy_kwargs = {} if policy_kwargs is None else policy_kwargs
+        model_kwargs = {} if model_kwargs is None else dict(model_kwargs)
+        if policy_kwargs is None:
+            policy_kwargs = dict(model_kwargs.get("policy_kwargs") or {})
+        else:
+            policy_kwargs = dict(policy_kwargs)
 
         # add device settings
         model_kwargs["device"] = device
@@ -72,7 +75,7 @@ class DRLAgent:
 
         Args:
             model: Instance of the model.
-            episoded: Number of episodes.
+            episodes: Number of training episodes.
 
         Returns:
             An instance of the trained model.
@@ -95,13 +98,11 @@ class DRLAgent:
             model: Instance of the model.
             test_env: Gym environment to be used in testing.
             policy: Policy architecture to be used. If None, it will use the training
-            architecture.
+                architecture.
             online_training_period: Period in which an online training will occur. To
                 disable online learning, use a very big value.
-            batch_size: Batch size to train neural network. If None, it will use the
-                training batch size.
-            lr: Policy neural network learning rate. If None, it will use the training
-                learning rate
+            learning_rate: Policy learning rate. If None, use the training
+                learning rate.
             optimizer: Optimizer of neural network. If None, it will use the training
                 optimizer
         """

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import calendar
-from datetime import datetime
+from datetime import datetime, timezone
 
 import ccxt
 import numpy as np
@@ -23,15 +23,21 @@ class CCXTEngineer:
 
         def ohlcv(dt, pair, period="1d"):
             ohlcv = []
-            limit = 1000
-            if period == "1m":
-                limit = 720
-            elif period == "1d":
-                limit = 1
-            elif period == "1h":
-                limit = 24
-            elif period == "5m":
-                limit = 288
+            period_limits = {
+                "1m": 720,
+                "3m": 480,
+                "5m": 288,
+                "15m": 96,
+                "30m": 48,
+                "1h": 24,
+                "2h": 12,
+                "4h": 6,
+                "6h": 4,
+                "8h": 3,
+                "12h": 2,
+                "1d": 1,
+            }
+            limit = period_limits.get(period, 1000)
             for i in dt:
                 start_dt = i
                 since = calendar.timegm(start_dt.utctimetuple()) * 1000
@@ -47,7 +53,8 @@ class CCXTEngineer:
                 ohlcv, columns=["time", "open", "high", "low", "close", "volume"]
             )
             df["time"] = [
-                datetime.fromtimestamp(float(time) / 1000) for time in df["time"]
+                datetime.fromtimestamp(float(time) / 1000, tz=timezone.utc)
+                for time in df["time"]
             ]
             df["open"] = df["open"].astype(np.float64)
             df["high"] = df["high"].astype(np.float64)
@@ -59,7 +66,7 @@ class CCXTEngineer:
         crypto_column = pd.MultiIndex.from_product(
             [pair_list, ["open", "high", "low", "close", "volume"]]
         )
-        first_time = True
+        frames = []
         for pair in pair_list:
             start_dt = datetime.strptime(start, "%Y%m%d %H:%M:%S")
             end_dt = datetime.strptime(end, "%Y%m%d %H:%M:%S")
@@ -67,22 +74,30 @@ class CCXTEngineer:
             end_timestamp = calendar.timegm(end_dt.utctimetuple())
             if period == "1m":
                 date_list = [
-                    datetime.utcfromtimestamp(float(time))
+                    datetime.fromtimestamp(float(time), tz=timezone.utc)
                     for time in range(start_timestamp, end_timestamp, 60 * 720)
                 ]
             else:
                 date_list = [
-                    datetime.utcfromtimestamp(float(time))
+                    datetime.fromtimestamp(float(time), tz=timezone.utc)
                     for time in range(start_timestamp, end_timestamp, 60 * 1440)
                 ]
             df = ohlcv(date_list, pair, period)
-            if first_time:
-                dataset = pd.DataFrame(columns=crypto_column, index=df["time"].values)
-                first_time = False
             temp_col = pd.MultiIndex.from_product(
                 [[pair], ["open", "high", "low", "close", "volume"]]
             )
-            dataset[temp_col] = df[["open", "high", "low", "close", "volume"]].values
+            frame = df[["open", "high", "low", "close", "volume"]].copy()
+            frame.columns = temp_col
+            frame.index = pd.Index(df["time"].values)
+            # Daily requests can overlap when an exchange has gaps; keep one bar each.
+            frames.append(frame[~frame.index.duplicated()])
+        non_empty = [frame for frame in frames if not frame.empty]
+        if non_empty:
+            dataset = (
+                pd.concat(non_empty, axis=1).reindex(columns=crypto_column).sort_index()
+            )
+        else:
+            dataset = pd.DataFrame(columns=crypto_column)
         print("Actual end time: " + str(df["time"].values[-1]))
         return dataset
 

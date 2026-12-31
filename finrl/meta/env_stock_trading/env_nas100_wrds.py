@@ -32,11 +32,10 @@ class StockEnvNAS100:
         beg_i, mid_i, end_i = 0, int(211210), int(422420)
 
         (i0, i1) = (beg_i, mid_i) if if_eval else (mid_i, end_i)
-        data_arrays = (
-            self.load_data(cwd) if cwd is not None else price_ary,
-            tech_ary,
-            turbulence_ary,
-        )
+        if cwd is not None:
+            data_arrays = self.load_data(cwd)
+        else:
+            data_arrays = (price_ary, tech_ary, turbulence_ary)
         if not if_trade:
             data_arrays = [ary[i0:i1:data_gap] for ary in data_arrays]
         else:
@@ -132,9 +131,12 @@ class StockEnvNAS100:
                     self.stocks_cd[index] = 0
             for index in np.where(actions > min_action)[0]:  # buy_index:
                 if (
-                    price[index] > 0
+                    price[index] > 0 and self.amount > 0
                 ):  # Buy only if the price is > 0 (no missing data in this particular date)
-                    buy_num_shares = min(self.amount // price[index], actions[index])
+                    buy_num_shares = min(
+                        self.amount // (price[index] * (1 + self.buy_cost_pct)),
+                        actions[index],
+                    )
                     self.stocks[index] += buy_num_shares
                     self.amount -= (
                         price[index] * buy_num_shares * (1 + self.buy_cost_pct)

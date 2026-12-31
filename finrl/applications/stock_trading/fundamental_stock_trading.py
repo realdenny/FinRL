@@ -135,8 +135,8 @@ def main():
         elif fund_data.iloc[i, 1] != fund_data.iloc[i - 3, 1]:
             OPM.iloc[i] = np.nan
         else:
-            OPM.iloc[i] = np.sum(fund_data["op_inc_q"].iloc[i - 3 : i]) / np.sum(
-                fund_data["rev_q"].iloc[i - 3 : i]
+            OPM.iloc[i] = np.sum(fund_data["op_inc_q"].iloc[i - 3 : i + 1]) / np.sum(
+                fund_data["rev_q"].iloc[i - 3 : i + 1]
             )
 
     # Net Profit Margin
@@ -147,8 +147,8 @@ def main():
         elif fund_data.iloc[i, 1] != fund_data.iloc[i - 3, 1]:
             NPM.iloc[i] = np.nan
         else:
-            NPM.iloc[i] = np.sum(fund_data["net_inc_q"].iloc[i - 3 : i]) / np.sum(
-                fund_data["rev_q"].iloc[i - 3 : i]
+            NPM.iloc[i] = np.sum(fund_data["net_inc_q"].iloc[i - 3 : i + 1]) / np.sum(
+                fund_data["rev_q"].iloc[i - 3 : i + 1]
             )
 
     # Return On Assets
@@ -160,7 +160,7 @@ def main():
             ROA.iloc[i] = np.nan
         else:
             ROA.iloc[i] = (
-                np.sum(fund_data["net_inc_q"].iloc[i - 3 : i])
+                np.sum(fund_data["net_inc_q"].iloc[i - 3 : i + 1])
                 / fund_data["tot_assets"].iloc[i]
             )
 
@@ -173,7 +173,7 @@ def main():
             ROE.iloc[i] = np.nan
         else:
             ROE.iloc[i] = (
-                np.sum(fund_data["net_inc_q"].iloc[i - 3 : i])
+                np.sum(fund_data["net_inc_q"].iloc[i - 3 : i + 1])
                 / fund_data["sh_equity"].iloc[i]
             )
 
@@ -217,7 +217,7 @@ def main():
             inv_turnover.iloc[i] = np.nan
         else:
             inv_turnover.iloc[i] = (
-                np.sum(fund_data["cogs_q"].iloc[i - 3 : i])
+                np.sum(fund_data["cogs_q"].iloc[i - 3 : i + 1])
                 / fund_data["inventories"].iloc[i]
             )
 
@@ -232,7 +232,7 @@ def main():
             acc_rec_turnover.iloc[i] = np.nan
         else:
             acc_rec_turnover.iloc[i] = (
-                np.sum(fund_data["rev_q"].iloc[i - 3 : i])
+                np.sum(fund_data["rev_q"].iloc[i - 3 : i + 1])
                 / fund_data["receivables"].iloc[i]
             )
 
@@ -247,7 +247,7 @@ def main():
             acc_pay_turnover.iloc[i] = np.nan
         else:
             acc_pay_turnover.iloc[i] = (
-                np.sum(fund_data["cogs_q"].iloc[i - 3 : i])
+                np.sum(fund_data["cogs_q"].iloc[i - 3 : i + 1])
                 / fund_data["payables"].iloc[i]
             )
 
@@ -326,13 +326,13 @@ def main():
     print(len(train_data))
     print(len(trade_data))
 
-    import gym
+    import gymnasium as gym
     import matplotlib
     import matplotlib.pyplot as plt
     import numpy as np
     import pandas as pd
-    from gym import spaces
-    from gym.utils import seeding
+    from gymnasium import spaces
+    from gymnasium.utils import seeding
     from stable_baselines3.common.vec_env import DummyVecEnv
 
     matplotlib.use("Agg")
@@ -599,7 +599,7 @@ def main():
                 # logger.record("environment/total_cost", self.cost)
                 # logger.record("environment/total_trades", self.trades)
 
-                return self.state, self.reward, self.terminal, {}
+                return self.state, self.reward, self.terminal, False, {}
 
             else:
                 actions = (
@@ -659,9 +659,10 @@ def main():
                 self.rewards_memory.append(self.reward)
                 self.reward = self.reward * self.reward_scaling
 
-            return self.state, self.reward, self.terminal, {}
+            return self.state, self.reward, self.terminal, False, {}
 
-        def reset(self):
+        def reset(self, seed=None, options=None):
+            super().reset(seed=seed)
             # initiate state
             self.state = self._initiate_state()
 
@@ -691,7 +692,7 @@ def main():
 
             self.episode += 1
 
-            return self.state
+            return self.state, {}
 
         def render(self, mode="human", close=False):
             return self.state

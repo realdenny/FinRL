@@ -141,7 +141,7 @@ class DRLAgent:
         # must not end up holding the noise object in place of its name.
         model_kwargs = dict(model_kwargs)
 
-        if "action_noise" in model_kwargs:
+        if isinstance(model_kwargs.get("action_noise"), str):
             n_actions = self.env.action_space.shape[-1]
             model_kwargs["action_noise"] = NOISE[model_kwargs["action_noise"]](
                 mean=np.zeros(n_actions), sigma=0.1 * np.ones(n_actions)
@@ -271,7 +271,7 @@ class DRLEnsembleAgent:
             MODEL_KWARGS[model_name] if model_kwargs is None else model_kwargs
         )
 
-        if "action_noise" in temp_model_kwargs:
+        if isinstance(temp_model_kwargs.get("action_noise"), str):
             n_actions = env.action_space.shape[-1]
             temp_model_kwargs["action_noise"] = NOISE[
                 temp_model_kwargs["action_noise"]
@@ -652,11 +652,11 @@ class DRLEnsembleAgent:
             # print("training: ",len(data_split(df, start=20090000, end=test.datadate.unique()[i-rebalance_window]) ))
             # print("==============Model Training===========")
             # Train Each Model
-            for model_name in MODELS.keys():
+            for model_name, model_kwargs in kwargs.items():
                 # Train The Model
                 model, sharpe_list, sharpe = self._train_window(
                     model_name,
-                    kwargs[model_name],
+                    model_kwargs,
                     model_dct[model_name]["sharpe_list"],
                     validation_start_date,
                     validation_end_date,
@@ -692,10 +692,12 @@ class DRLEnsembleAgent:
             #                                              print_verbosity=self.print_verbosity
             # )])
             # Model Selection based on sharpe ratio
-            # Same order as MODELS: {"a2c": A2C, "ddpg": DDPG, "td3": TD3, "sac": SAC, "ppo": PPO}
-            sharpes = [model_dct[k]["sharpe"] for k in MODELS.keys()]
+            trained_models = [k for k in kwargs if model_dct[k]["model"] is not None]
+            if not trained_models:
+                raise ValueError("At least one model_kwargs must be provided.")
+            sharpes = [model_dct[k]["sharpe"] for k in trained_models]
             # Find the model with the highest sharpe ratio
-            max_mod = list(MODELS.keys())[np.argmax(sharpes)]
+            max_mod = trained_models[int(np.argmax(sharpes))]
             model_use.append(max_mod.upper())
             model_ensemble = model_dct[max_mod]["model"]
             # Training and Validation ends

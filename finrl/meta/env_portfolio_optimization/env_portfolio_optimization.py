@@ -161,7 +161,7 @@ class PortfolioOptimizationEnv(gym.Env):
 
         # sort datetimes and define episode length
         self._sorted_times = sorted(set(self._df[time_column]))
-        self.episode_length = len(self._sorted_times) - time_window + 1
+        self.episode_length = len(self._sorted_times) - time_window
 
         # define action space
         self.action_space = spaces.Box(low=0, high=1, shape=(action_space,))
@@ -226,63 +226,7 @@ class PortfolioOptimizationEnv(gym.Env):
         self._terminal = self._time_index >= len(self._sorted_times) - 1
 
         if self._terminal:
-            metrics_df = pd.DataFrame(
-                {
-                    "date": self._date_memory,
-                    "returns": self._portfolio_return_memory,
-                    "rewards": self._portfolio_reward_memory,
-                    "portfolio_values": self._asset_memory["final"],
-                }
-            )
-            metrics_df.set_index("date", inplace=True)
-
-            plt.plot(metrics_df["portfolio_values"], "r")
-            plt.title("Portfolio Value Over Time")
-            plt.xlabel("Time")
-            plt.ylabel("Portfolio value")
-            plt.savefig(self._results_file / "portfolio_value.png")
-            plt.close()
-
-            plt.plot(self._portfolio_reward_memory, "r")
-            plt.title("Reward Over Time")
-            plt.xlabel("Time")
-            plt.ylabel("Reward")
-            plt.savefig(self._results_file / "reward.png")
-            plt.close()
-
-            plt.plot(self._actions_memory)
-            plt.title("Actions performed")
-            plt.xlabel("Time")
-            plt.ylabel("Weight")
-            plt.savefig(self._results_file / "actions.png")
-            plt.close()
-
-            print("=================================")
-            print("Initial portfolio value:{}".format(self._asset_memory["final"][0]))
-            print(f"Final portfolio value: {self._portfolio_value}")
-            print(
-                "Final accumulative portfolio value: {}".format(
-                    self._portfolio_value / self._asset_memory["final"][0]
-                )
-            )
-            print(
-                "Maximum DrawDown: {}".format(
-                    qs.stats.max_drawdown(metrics_df["portfolio_values"])
-                )
-            )
-            print("Sharpe ratio: {}".format(qs.stats.sharpe(metrics_df["returns"])))
-            print("=================================")
-
-            qs.plots.snapshot(
-                metrics_df["returns"],
-                show=False,
-                savefig=self._results_file / "portfolio_summary.png",
-            )
-
-            if self._new_gym_api:
-                return self._state, self._reward, self._terminal, False, self._info
-            return self._state, self._reward, self._terminal, self._info
-
+            self._handle_terminal()
         else:
             # transform action to numpy array (if it's a list)
             actions = np.array(actions, dtype=np.float32)
@@ -367,9 +311,67 @@ class PortfolioOptimizationEnv(gym.Env):
             self._reward = portfolio_reward
             self._reward = self._reward * self._reward_scaling
 
+            if self._time_index >= len(self._sorted_times) - 1:
+                self._terminal = True
+                self._handle_terminal()
+
         if self._new_gym_api:
             return self._state, self._reward, self._terminal, False, self._info
         return self._state, self._reward, self._terminal, self._info
+
+    def _handle_terminal(self):
+        metrics_df = pd.DataFrame(
+            {
+                "date": self._date_memory,
+                "returns": self._portfolio_return_memory,
+                "rewards": self._portfolio_reward_memory,
+                "portfolio_values": self._asset_memory["final"],
+            }
+        )
+        metrics_df.set_index("date", inplace=True)
+
+        plt.plot(metrics_df["portfolio_values"], "r")
+        plt.title("Portfolio Value Over Time")
+        plt.xlabel("Time")
+        plt.ylabel("Portfolio value")
+        plt.savefig(self._results_file / "portfolio_value.png")
+        plt.close()
+
+        plt.plot(self._portfolio_reward_memory, "r")
+        plt.title("Reward Over Time")
+        plt.xlabel("Time")
+        plt.ylabel("Reward")
+        plt.savefig(self._results_file / "reward.png")
+        plt.close()
+
+        plt.plot(self._actions_memory)
+        plt.title("Actions performed")
+        plt.xlabel("Time")
+        plt.ylabel("Weight")
+        plt.savefig(self._results_file / "actions.png")
+        plt.close()
+
+        print("=================================")
+        print("Initial portfolio value:{}".format(self._asset_memory["final"][0]))
+        print(f"Final portfolio value: {self._portfolio_value}")
+        print(
+            "Final accumulative portfolio value: {}".format(
+                self._portfolio_value / self._asset_memory["final"][0]
+            )
+        )
+        print(
+            "Maximum DrawDown: {}".format(
+                qs.stats.max_drawdown(metrics_df["portfolio_values"])
+            )
+        )
+        print("Sharpe ratio: {}".format(qs.stats.sharpe(metrics_df["returns"])))
+        print("=================================")
+
+        qs.plots.snapshot(
+            metrics_df["returns"],
+            show=False,
+            savefig=self._results_file / "portfolio_summary.png",
+        )
 
     def reset(self):
         """Resets the environment and returns it to its initial state (the
@@ -490,10 +492,13 @@ class PortfolioOptimizationEnv(gym.Env):
 
     def enumerate_portfolio(self):
         """Enumerates the current porfolio by showing the ticker symbols
-        of all the investments considered in the portfolio.
+        of all the investments considered in the portfolio. The indexes are
+        the positions of the weights in the action vector.
         """
         print("Index: 0. Tic: Cash")
-        for index, tic in enumerate(self._tic_list):
+        # The weights multiply the price variations, so they have the same order.
+        portfolio_tics = self._df_price_variation[self._tic_column].unique()
+        for index, tic in enumerate(portfolio_tics):
             print(f"Index: {index + 1}. Tic: {tic}")
 
     def _preprocess_data(self, order, normalize, tics_in_portfolio):
@@ -517,8 +522,15 @@ class PortfolioOptimizationEnv(gym.Env):
                 by=[self._tic_column, self._time_column],
                 key=lambda column: keys[column.name],
             )
+        else:
+            self._df = self._df.copy()
         # defining price variation after ordering dataframe
-        self._df_price_variation = self._temporal_variation_df()
+        price_variation_columns = list(
+            dict.fromkeys([*self._features, self._valuation_feature])
+        )
+        self._df_price_variation = self._temporal_variation_df(
+            columns=price_variation_columns
+        )
         # select only stocks in portfolio
         if tics_in_portfolio != "all":
             self._df_price_variation = self._df_price_variation[
@@ -534,8 +546,8 @@ class PortfolioOptimizationEnv(gym.Env):
         )
         # transform numeric variables to float32 (compatibility with pytorch)
         self._df[self._features] = self._df[self._features].astype("float32")
-        self._df_price_variation[self._features] = self._df_price_variation[
-            self._features
+        self._df_price_variation[price_variation_columns] = self._df_price_variation[
+            price_variation_columns
         ].astype("float32")
 
     def _parse_times(self, values):
@@ -646,20 +658,22 @@ class PortfolioOptimizationEnv(gym.Env):
         else:
             print("No normalization was performed.")
 
-    def _temporal_variation_df(self, periods=1):
+    def _temporal_variation_df(self, periods=1, columns=None):
         """Calculates the temporal variation dataframe. For each feature, this
         dataframe contains the rate of the current feature's value and the last
         feature's value given a period. It's used to normalize the dataframe.
 
         Args:
             periods: Periods (in time indexes) to calculate temporal variation.
+            columns: Columns to compute temporal variation for. Defaults to features.
 
         Returns:
             Temporal variation dataframe.
         """
+        target_columns = self._features if columns is None else columns
         df_temporal_variation = self._df.copy()
         prev_columns = []
-        for column in self._features:
+        for column in target_columns:
             prev_column = f"prev_{column}"
             prev_columns.append(prev_column)
             df_temporal_variation[prev_column] = df_temporal_variation.groupby(

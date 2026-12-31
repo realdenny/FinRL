@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import gymnasium as gym
 import numpy as np
-from numpy import random as rd
 
 
 class StockTradingEnv(gym.Env):
@@ -89,11 +88,12 @@ class StockTradingEnv(gym.Env):
 
         if self.if_train:
             self.stocks = (
-                self.initial_stocks + rd.randint(0, 64, size=self.initial_stocks.shape)
+                self.initial_stocks
+                + self.np_random.integers(0, 64, size=self.initial_stocks.shape)
             ).astype(np.float32)
             self.stocks_cool_down = np.zeros_like(self.stocks)
             self.amount = (
-                self.initial_capital * rd.uniform(0.95, 1.05)
+                self.initial_capital * self.np_random.uniform(0.95, 1.05)
                 - (self.stocks * price).sum()
             )
         else:
@@ -128,14 +128,18 @@ class StockTradingEnv(gym.Env):
                     price[index] > 0
                 ):  # Buy only if the price is > 0 (no missing data in this particular date)
                     buy_num_shares = min(
-                        self.amount // (price[index] * (1 + self.buy_cost_pct)),
+                        max(
+                            self.amount // (price[index] * (1 + self.buy_cost_pct)),
+                            0,
+                        ),
                         actions[index],
                     )
-                    self.stocks[index] += buy_num_shares
-                    self.amount -= (
-                        price[index] * buy_num_shares * (1 + self.buy_cost_pct)
-                    )
-                    self.stocks_cool_down[index] = 0
+                    if buy_num_shares > 0:
+                        self.stocks[index] += buy_num_shares
+                        self.amount -= (
+                            price[index] * buy_num_shares * (1 + self.buy_cost_pct)
+                        )
+                        self.stocks_cool_down[index] = 0
 
         else:  # sell all when turbulence
             self.amount += (self.stocks * price).sum() * (1 - self.sell_cost_pct)

@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 import os
 import time
-from datetime import datetime
 from datetime import timedelta
 
 import numpy as np
@@ -70,7 +69,7 @@ class EodhdProcessor:
                 if next_timestamp > end_timestamp:
                     next_timestamp = end_timestamp
 
-                if ticker == VIX:
+                if ticker == "VIX":
                     url = f"https://eodhd.com/api/intraday/VIX.INDX?interval={interval}&from={start_timestamp}&to={next_timestamp}&api_token={API_TOKEN}&fmt=json"
                 else:
                     url = f"https://eodhd.com/api/intraday/{ticker}.US?interval={interval}&api_token={API_TOKEN}&fmt=json&from={start_timestamp}&to={next_timestamp}"
@@ -456,7 +455,7 @@ class EodhdProcessor:
         # use returns to calculate turbulence
         df_price_pivot = df_price_pivot.pct_change()
 
-        unique_date = df.date.unique()
+        unique_date = df_price_pivot.index
         # start after a fixed time period
         start = time_period
         turbulence_index = [0] * start

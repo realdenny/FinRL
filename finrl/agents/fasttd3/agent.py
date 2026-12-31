@@ -63,6 +63,9 @@ def _unbatch_infos(infos: dict[str, Any], num_envs: int) -> list[dict[str, Any]]
         for key, value in batched.items():
             if key.startswith("_"):
                 continue
+            mask = batched.get(f"_{key}")
+            if mask is not None and not mask[i]:
+                continue
             out[key] = _unbatch_one(value, i) if isinstance(value, dict) else value[i]
         return out
 
@@ -353,10 +356,13 @@ class FastTD3:
     def save(self, path: str | Path) -> None:
         obs_dim = int(np.prod(self.observation_space.shape))
         action_dim = int(np.prod(self.action_space.shape))
+        actor = getattr(self.actor, "_orig_mod", self.actor)
+        critic1 = getattr(self.critic1, "_orig_mod", self.critic1)
+        critic2 = getattr(self.critic2, "_orig_mod", self.critic2)
         payload = {
-            "actor": self.actor.state_dict(),
-            "critic1": self.critic1.state_dict(),
-            "critic2": self.critic2.state_dict(),
+            "actor": actor.state_dict(),
+            "critic1": critic1.state_dict(),
+            "critic2": critic2.state_dict(),
             "actor_target": self.actor_target.state_dict(),
             "critic1_target": self.critic1_target.state_dict(),
             "critic2_target": self.critic2_target.state_dict(),

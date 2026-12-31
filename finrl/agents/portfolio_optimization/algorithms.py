@@ -120,7 +120,8 @@ class PolicyGradient:
                 next_obs, reward, done, info = self.train_env.step(action)
 
                 # add experience to replay buffer
-                exp = (obs, last_action, info["price_variation"], info["trf_mu"])
+                trf_mu = info.get("trf_mu", 1.0)
+                exp = (obs, last_action, info["price_variation"], trf_mu)
                 self.train_buffer.append(exp)
 
                 # update policy networks
@@ -181,10 +182,7 @@ class PolicyGradient:
             architecture.
           online_training_period: Period in which an online training will occur. To
             disable online learning, use a very big value.
-          batch_size: Batch size to train neural network. If None, it will use the
-            training batch size.
-          lr: Policy neural network learning rate. If None, it will use the training
-            learning rate
+          lr: Policy learning rate. If None, use the training learning rate.
           optimizer: Optimizer of neural network. If None, it will use the training
             optimizer
 
@@ -212,7 +210,8 @@ class PolicyGradient:
             next_obs, reward, done, info = self.test_env.step(action)
 
             # add experience to replay buffer
-            exp = (obs, last_action, info["price_variation"], info["trf_mu"])
+            trf_mu = info.get("trf_mu", 1.0)
+            exp = (obs, last_action, info["price_variation"], trf_mu)
             self.test_buffer.append(exp)
 
             # update policy networks

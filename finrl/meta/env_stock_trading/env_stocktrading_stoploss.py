@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-import time
 from copy import deepcopy
 
 import gymnasium as gym
@@ -27,8 +26,8 @@ class StockTradingEnvStopLoss(gym.Env):
         , where total_penalty = cash_penalty + stop_loss_penalty + low_profit_penalty
                 cash_penalty = max(0, sum(cash, asset_value)*cash_penalty_proportion-cash)
                 stop_loss_penalty = -1 * dot(holdings,negative_closing_diff_avg_buy)
-                low_profit_penalty = -1 * dot(holdings,negative_profit_sell_diff_avg_buy)
-                additional_reward = dot(holdings,positive_profit_sell_diff_avg_buy)
+                low_profit_penalty = -1 * dot(sold_holdings,negative_profit_sell_diff_avg_buy)
+                additional_reward = dot(sold_holdings,positive_profit_sell_diff_avg_buy)
 
         This reward function takes into account a profit/loss ratio constraint, liquidity requirement, as well as long-term accrued rewards.
         This reward function also forces the model to trade only when it's really confident to do so.
@@ -122,9 +121,7 @@ class StockTradingEnvStopLoss(gym.Env):
             print("data cached!")
 
     def seed(self, seed=None):
-        if seed is None:
-            seed = int(round(time.time() * 1000))
-        random.seed(seed)
+        self._rng = random.Random(seed)
 
     @property
     def current_step(self):
@@ -137,7 +134,8 @@ class StockTradingEnvStopLoss(gym.Env):
         options=None,
     ):
         super().reset(seed=seed)
-        self.seed(seed)
+        if seed is not None or not hasattr(self, "_rng"):
+            self.seed(seed)
         self.sum_trades = 0
         self.actual_num_trades = 0
         self.closing_diff_avg_buy = np.zeros(len(self.assets))
@@ -145,7 +143,7 @@ class StockTradingEnvStopLoss(gym.Env):
         self.n_buys = np.zeros(len(self.assets))
         self.avg_buy_price = np.zeros(len(self.assets))
         if self.random_start:
-            starting_point = random.choice(range(int(len(self.dates) * 0.5)))
+            starting_point = self._rng.choice(range(int(len(self.dates) * 0.5)))
             self.starting_point = starting_point
         else:
             self.starting_point = 0
@@ -265,18 +263,20 @@ class StockTradingEnvStopLoss(gym.Env):
 
             cash_penalty = max(0, (total_assets * self.cash_penalty_proportion - cash))
             if self.current_step > 1:
-                prev_holdings = self.state_memory[-2][1 : len(self.assets) + 1]
-                stop_loss_penalty = -1 * np.dot(
-                    np.array(prev_holdings), neg_closing_diff_avg_buy
+                prev_holdings = np.array(
+                    self.state_memory[-2][1 : len(self.assets) + 1]
                 )
+                stop_loss_penalty = -1 * np.dot(prev_holdings, neg_closing_diff_avg_buy)
+                sold_holdings = np.maximum(prev_holdings - np.array(holdings), 0)
             else:
                 stop_loss_penalty = 0
+                sold_holdings = np.zeros_like(holdings)
             low_profit_penalty = -1 * np.dot(
-                np.array(holdings), neg_profit_sell_diff_avg_buy
+                sold_holdings, neg_profit_sell_diff_avg_buy
             )
             total_penalty = cash_penalty + stop_loss_penalty + low_profit_penalty
 
-            additional_reward = np.dot(np.array(holdings), pos_profit_sell_diff_avg_buy)
+            additional_reward = np.dot(sold_holdings, pos_profit_sell_diff_avg_buy)
 
             reward = (
                 (total_assets - total_penalty + additional_reward) / self.initial_amount
@@ -371,7 +371,7 @@ class StockTradingEnvStopLoss(gym.Env):
                     self.log_step(reason="CASH SHORTAGE")
                     actions = np.where(actions > 0, 0, actions)
                     spend = 0
-                    costs = 0
+                    costs = proceeds * self.sell_cost_pct
                 else:
                     # ... end the cycle and penalize
                     return self.return_terminal(
