@@ -22,7 +22,7 @@ class DataProcessor:
                 API_BASE_URL = kwargs.get("API_BASE_URL")
                 self.processor = Alpaca(API_KEY, API_SECRET, API_BASE_URL)
                 print("Alpaca successfully connected")
-            except BaseException:
+            except Exception:
                 raise ValueError("Please input correct account info for alpaca!")
 
         elif data_source == "wrds":
@@ -64,14 +64,6 @@ class DataProcessor:
     def add_technical_indicator(self, df, tech_indicator_list) -> pd.DataFrame:
         self.tech_indicator_list = tech_indicator_list
         df = self.processor.add_technical_indicator(df, tech_indicator_list)
-        return df
-
-    def add_turbulence(self, df) -> pd.DataFrame:
-        df = self.processor.add_turbulence(df)
-        return df
-
-    def add_vix(self, df) -> pd.DataFrame:
-        df = self.processor.add_vix(df)
         return df
 
     def add_turbulence(self, df) -> pd.DataFrame:
